@@ -188,3 +188,28 @@ Rules:
 - Only the job in the environment `publish` of a `v*` tag of this repository can upload. The
   service account it impersonates can write to the repository `freeswitch` and nothing else; there
   is no key. Setup, cost and cleanup: [`docs/gcp-setup.md`](docs/gcp-setup.md).
+
+## Upstream check
+
+`upstream-check.yml` runs every Monday at 05:23 UTC (`scripts/upstream-check.py`). For FreeSWITCH,
+sofia-sip and spandsp it compares the pin in `versions.env` with the newest upstream release tag
+(`vX.Y.Z` only) and reads the published security advisories of the upstream repository. Each
+finding is one issue in this repository:
+
+- `Upstream: <component> <version>`: a newer release exists.
+- `Security: <GHSA id> <component>`: an advisory whose affected range includes our version, or
+  whose range cannot be read (the issue then asks for a check by hand). A critical or high one
+  carries a note for the owner: wait for the media server replacement (D-6), or rebuild fs1 in
+  place in a night window.
+
+An issue is not opened again while one with the same title is open; a closed one is opened again at
+the next run if the finding still stands. Every issue points to the rebuild path: bump the pin or
+add a patch (see Versions and Patches), publish, prove it on the test copy, and put it into
+production only by replacing the media server. Debian security updates of the libraries we link
+against come with the servers' normal Debian updates and are not checked here.
+
+- **Test the issue path:** run the workflow by hand with `pretend_pin`, for example
+  `freeswitch=1.11.4`. It opens a real `Upstream:` issue; a second run opens none. Close the issue
+  afterwards.
+- **Offline tests:** `scripts/test-upstream-check.sh` (invented fixtures in `tests/upstream/`). A
+  pull request that touches the check runs them and one real lookup without opening issues.

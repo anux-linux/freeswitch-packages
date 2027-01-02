@@ -1,0 +1,49 @@
+{
+  "freeswitch": [
+    {
+      "ghsa_id": "GHSA-test-crit-0001",
+      "summary": "Invented critical advisory for the test",
+      "severity": "critical",
+      "state": "published",
+      "withdrawn_at": null,
+      "cve_id": null,
+      "html_url": "https://example.invalid/GHSA-test-crit-0001",
+      "vulnerabilities": [{"vulnerable_version_range": "< 1.11.6", "patched_versions": "1.11.6"}]
+    },
+    {
+      "ghsa_id": "GHSA-test-high-0002",
+      "summary": "Invented high advisory fixed before our version",
+      "severity": "high",
+      "state": "published",
+      "withdrawn_at": null,
+      "vulnerabilities": [{"vulnerable_version_range": ">= 1.10.0, < 1.10.12", "patched_versions": "1.10.12"}]
+    },
+    {
+      "ghsa_id": "GHSA-test-unrd-0003",
+      "summary": "Invented advisory with a range the parser cannot read",
+      "severity": "medium",
+      "state": "published",
+      "withdrawn_at": null,
+      "vulnerabilities": [{"vulnerable_version_range": "all versions before the fix", "patched_versions": null}]
+    },
+    {
+      "ghsa_id": "GHSA-test-wdrn-0004",
+      "summary": "Invented withdrawn advisory",
+      "severity": "critical",
+      "state": "published",
+      "withdrawn_at": "2026-12-01T00:00:00Z",
+      "vulnerabilities": [{"vulnerable_version_range": "< 9.0.0", "patched_versions": "9.0.0"}]
+    }
+  ],
+  "sofia-sip": [
+    {
+      "ghsa_id": "GHSA-test-sofi-0005",
+      "summary": "Invented medium advisory that includes our version",
+      "severity": "medium",
+      "state": "published",
+      "withdrawn_at": null,
+      "vulnerabilities": [{"vulnerable_version_range": ">= 1.13.0, <= 1.13.20", "patched_versions": "1.13.21"}]
+    }
+  ],
+  "spandsp": []
+}

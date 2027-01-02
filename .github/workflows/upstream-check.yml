@@ -1,0 +1,72 @@
+name: upstream-check
+
+# Once a week: compare the pins in versions.env with the newest upstream
+# releases and the published security advisories of signalwire/freeswitch,
+# freeswitch/sofia-sip and freeswitch/spandsp, and open one issue per finding
+# (scripts/upstream-check.py, README "Upstream check").
+#
+# A pull request that touches the check runs it as a dry run: the offline tests
+# and one real lookup, without opening issues.
+
+on:
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+    inputs:
+      pretend_pin:
+        description: "Test only: compare as if this were pinned, e.g. freeswitch=1.11.4 (opens a real issue)"
+        required: false
+        default: ""
+  pull_request:
+    paths:
+      - .github/workflows/upstream-check.yml
+      - scripts/upstream-check.py
+      - scripts/test-upstream-check.sh
+      - tests/upstream/**
+      - versions.env
+
+permissions: {}
+
+concurrency:
+  group: upstream-check-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  dry-run:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Offline tests
+        run: scripts/test-upstream-check.sh
+      - name: Real lookup, no issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/upstream-check.py --dry-run --repo "$GITHUB_REPOSITORY"
+
+  check:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Offline tests
+        run: scripts/test-upstream-check.sh
+      - name: Check upstream and open issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRETEND_PIN: ${{ inputs.pretend_pin }}
+        run: |
+          args=()
+          if [ -n "$PRETEND_PIN" ]; then args+=(--pretend-pin "$PRETEND_PIN"); fi
+          python3 scripts/upstream-check.py --repo "$GITHUB_REPOSITORY" "${args[@]}"
