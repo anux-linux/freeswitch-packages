@@ -5,9 +5,9 @@ that Kulturtelefon's media servers install. SignalWire retired its public FreeSW
 repository at the end of 2026, so we build the packages ourselves from pinned upstream release
 tags, with only the modules and sounds we use.
 
-This repository holds the recipe only: pins, patches, scripts and the workflow. The packages are
-workflow artifacts; publishing them to the apt repository is a separate step (Linear FP-03).
-Plan: `docs/plans/plans/freeswitch-own-packages-plan.md` in kulturtelefon-proxy (Linear project
+This repository holds the recipe: pins, patches, scripts and the workflows. A release tag
+publishes the packages to a public apt repository in Google Artifact Registry (see "Install" and
+"Publish"). Plan: `docs/plans/plans/freeswitch-own-packages-plan.md` in kulturtelefon-proxy (Linear project
 P-KUL-62).
 
 ## What is built
@@ -17,7 +17,7 @@ P-KUL-62).
 | [sofia-sip](https://github.com/freeswitch/sofia-sip) | v1.13.20 | `32d723dd1877f00ac8fa119b2544a97c460593e2` | `1.13.20+kt1-1` |
 | [spandsp](https://github.com/freeswitch/spandsp) | v3.1.2 | `8a1ca58291c9d8bd2f5adf1f86f1e2d56f7b3b0d` | `3.1.2+kt1-1` |
 | [FreeSWITCH](https://github.com/signalwire/freeswitch) | v1.11.5 | `4bd5e8085484b876ef69813d75bc73bbebf660cb` | `1.11.5+kt1-1` |
-| [freeswitch-sounds](https://github.com/freeswitch/freeswitch-sounds) music | music-1.0.52 | SHA-256 in `sounds.sha256` | `1.0.52+kt1-1` |
+| [freeswitch-sounds](https://github.com/freeswitch/freeswitch-sounds) music | music-1.0.52 | SHA-256 in `sounds.sha256` | `1.0.52+kt1-1`, not published |
 
 `versions.env` holds the pins; it is the single place to change a version. FreeSWITCH 1.11.5
 requires sofia-sip 1.13.20 or later and spandsp 3.1.1 or later. We build the newest release tag of
@@ -42,6 +42,12 @@ Not built:
   gateway speaks the event socket protocol over TCP.
 - libks and signalwire-c: only mod_verto and mod_signalwire need them.
 - English sound prompts (owner decision D-8).
+- **FreeSWITCH's default music on hold (`freeswitch-music-default`) is not published** (owner,
+  2027-01-02). It is replaced by Kulturtelefon's own music (Linear KUL-1051, FP-10).
+  `scripts/build-music.sh` still builds it locally, but the workflows neither build nor publish it.
+  The conference Wartemusik does not come from this package: the gateway plays the URL the website
+  sends. This package only feeds `local_stream://moh`, which the vanilla configuration plays when
+  a call is put on hold by SIP; until FP-10 that is silence.
 
 **mod_g729 is passthrough only.** FreeSWITCH's mod_g729 transcodes only with the old commercial
 G.729 library in `libs/libg729`, which is not part of the source. Without it, the module is built
@@ -69,7 +75,7 @@ Compared with what fs1 ran at the FP-01 inventory (2027-01-01), by `dpkg --compa
 | freeswitch | `1.11.1-release-26476433763-c2c59645f6` | `1.11.5+kt1-1` | ours is newer |
 | libsofia-sip-ua0 | 1.13.17 | `1.13.20+kt1-1` | ours is newer |
 | spandsp | `libspandsp3` 3.0.0 | `libspandsp4` `3.1.2+kt1-1` | different package name (SONAME bump); apt does not replace one with the other |
-| freeswitch-music-default | 1.0.52 | `1.0.52+kt1-1` | ours is newer |
+| freeswitch-music-default | 1.0.52 | not published | fs1 keeps its own |
 
 Because ours are newer, apt would upgrade fs1 to them once our repository is configured there.
 FP-04 therefore holds every FreeSWITCH, sofia-sip and spandsp package on fs1 before it adds our
@@ -87,11 +93,11 @@ There are no patches yet.
 
 ## Build
 
-GitHub Actions (`.github/workflows/build.yml`) runs on every push to `main`, on tags `v*`, on pull
-requests and on demand. It uses a clean `debian:trixie` container, has no secrets and only
+GitHub Actions (`.github/workflows/build.yml`) runs on every push to `main`, on pull requests, on
+demand, and for a release tag as the first stage of `publish.yml`. It uses a clean `debian:trixie` container, has no secrets and only
 `contents: read`, and every action is pinned by commit.
 
-- **build:** sofia-sip, then spandsp, then FreeSWITCH against those two, then the music package.
+- **build:** sofia-sip, then spandsp, then FreeSWITCH against those two.
   Artifacts (kept 14 days):
   - `packages`: binary packages and `SHA256SUMS`.
   - `sources`: `.dsc`, `.orig.tar.xz`, `.debian.tar.xz` and `SHA256SUMS`.
@@ -119,7 +125,6 @@ scripts/setup-builder.sh
 scripts/build-library.sh sofia-sip
 scripts/build-library.sh spandsp
 scripts/build-freeswitch.sh
-scripts/build-music.sh
 ```
 
 The results are in `out/`. Run `scripts/smoke-test.sh out` in a second, fresh container and
@@ -132,10 +137,54 @@ The results are in `out/`. Run `scripts/smoke-test.sh out` in a second, fresh co
 | FreeSWITCH | MPL 1.1; individual files under BSD, MIT, ISC, curl, LGPL and GPL-2+ terms (see `debian/copyright` in the source package) |
 | sofia-sip | LGPL-2.1+ |
 | spandsp | LGPL-2.1 (library); the test suite is GPL-2 and is not packaged |
-| freeswitch-music-default | public domain recordings from Musopen |
 
 The packages also link Debian's own libraries, such as libsndfile, libshout, mpg123, lame, libopus,
 libcurl and libmemcached, under their own licences.
 
 The complete corresponding source of every build is the `sources` artifact of its workflow run.
-With FP-03 it is also attached to the GitHub release of each published build.
+For every published build it is attached to the GitHub release of its tag, which is kept.
+
+## Install
+
+The repository is public; apt needs no login.
+
+| | |
+|---|---|
+| Repository | `https://europe-west3-apt.pkg.dev/projects/kulturtelefon`, suite `freeswitch`, component `main` |
+| Signing key | `https://europe-west3-apt.pkg.dev/doc/repo-signing-key.gpg` (Google's Artifact Registry key, fingerprint `35BA A0B3 3E9E B396 F59C  A838 C0BA 5CE6 DC63 15A3`, checked 2027-01-02) |
+
+```bash
+curl -fsSL https://europe-west3-apt.pkg.dev/doc/repo-signing-key.gpg \
+  | gpg --dearmor -o /usr/share/keyrings/kt-freeswitch.gpg
+echo "deb [signed-by=/usr/share/keyrings/kt-freeswitch.gpg] https://europe-west3-apt.pkg.dev/projects/kulturtelefon freeswitch main" \
+  > /etc/apt/sources.list.d/kt-freeswitch.list
+apt-get update
+apt-get install freeswitch=1.11.5+kt1-1
+```
+
+The key is shared by every Artifact Registry apt repository in that region: it proves that a file
+came from Artifact Registry, not from this repository. The Ansible role (FP-04) pins the versions
+it installs and keeps the key fingerprint, not a copy fetched at run time.
+
+## Publish
+
+1. Bump the pins or `*_KT` in `versions.env`, merge the change to `main`.
+2. Tag the merged commit `v<FREESWITCH_VERSION>+kt<FREESWITCH_KT>`, for example `v1.11.5+kt1`, and
+   push the tag.
+3. `publish.yml` checks that the tag matches `versions.env`, runs the build and the tests, and then
+   waits for a person to approve the environment `publish`.
+4. After the approval it uploads the binary packages (`scripts/publish.sh`) and creates the GitHub
+   release of the tag with the source packages and both checksum lists.
+
+Rules:
+
+- **A tag publishes once.** If the `freeswitch` package of the tag's version is already in the
+  repository, the upload fails, and so does a second release of the same tag.
+- **Unchanged packages are skipped.** A package whose name and version are already there (a library
+  that a FreeSWITCH-only rebuild does not change) is not uploaded again. Artifact
+  Registry never overwrites a version.
+- **`freeswitch` is uploaded last.** A run that failed halfway can be started again: it skips what
+  is already there.
+- Only the job in the environment `publish` of a `v*` tag of this repository can upload. The
+  service account it impersonates can write to the repository `freeswitch` and nothing else; there
+  is no key. Setup, cost and cleanup: [`docs/gcp-setup.md`](docs/gcp-setup.md).
