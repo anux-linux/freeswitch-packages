@@ -73,13 +73,22 @@ done
 $ready || { tail -50 /tmp/freeswitch.out; tail -50 /var/log/freeswitch/freeswitch.log 2>/dev/null || true; fail "FreeSWITCH did not come up"; }
 
 echo "==> Modules"
-loaded="$(fs_cli -x 'show modules')"
-missing=()
-for m in "${mods[@]}"; do
-	[ "$(fs_cli -x "module_exists $m" | tr -d '[:space:]')" = "true" ] || missing+=("$m")
-	grep -q ",$m," <<<"$loaded" || grep -q "$m" <<<"$loaded" || missing+=("$m (show modules)")
+# The event socket answers as soon as mod_event_socket is loaded, while the
+# modules after it in modules.conf.xml may still be loading, and "show modules"
+# reads the core database, which is written asynchronously. Check again for up
+# to 30 s; every module must be there in the end.
+for attempt in $(seq 1 30); do
+	loaded="$(fs_cli -x 'show modules')"
+	missing=()
+	for m in "${mods[@]}"; do
+		[ "$(fs_cli -x "module_exists $m" | tr -d '[:space:]')" = "true" ] || missing+=("$m")
+		grep -q "$m" <<<"$loaded" || missing+=("$m (show modules)")
+	done
+	[ "${#missing[@]}" -eq 0 ] && break
+	[ "$attempt" -lt 30 ] && sleep 1
 done
-[ "${#missing[@]}" -eq 0 ] || fail "modules not loaded: ${missing[*]}"
+[ "${#missing[@]}" -eq 0 ] || fail "modules not loaded after 30 s: ${missing[*]}"
+[ "$attempt" -eq 1 ] || echo "all modules listed after $attempt checks"
 echo "all ${#mods[@]} modules loaded"
 [ "$(fs_cli -x 'module_exists mod_conference' | tr -d '[:space:]')" = "true" ] || fail "module_exists mod_conference is not true"
 
