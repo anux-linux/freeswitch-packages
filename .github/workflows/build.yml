@@ -3,20 +3,22 @@ name: Build packages
 on:
   push:
     branches: [main]
-    tags: ['v*']
   pull_request:
   workflow_dispatch:
+  # publish.yml runs this build for a release tag before it publishes.
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: build-${{ github.ref }}
+  # A called build shares the caller's run; keep its group apart from a push build.
+  group: build-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
-    name: Build sofia-sip, spandsp, FreeSWITCH and music
+    name: Build sofia-sip, spandsp and FreeSWITCH
     runs-on: ubuntu-latest
     timeout-minutes: 60
     container: debian:trixie
@@ -34,8 +36,6 @@ jobs:
         run: scripts/build-library.sh spandsp
       - name: Build FreeSWITCH
         run: scripts/build-freeswitch.sh
-      - name: Build freeswitch-music-default
-        run: scripts/build-music.sh
       - name: Sort and checksum the results
         run: |
           set -eu

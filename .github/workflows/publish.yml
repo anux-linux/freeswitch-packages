@@ -1,0 +1,106 @@
+name: Publish packages
+
+# A tag v<FreeSWITCH version>+kt<N> (for example v1.11.5+kt1) builds the
+# packages, waits for a person to approve the environment "publish", uploads
+# the binary packages to the Artifact Registry apt repository and attaches the
+# source packages to a GitHub release of the tag. docs/gcp-setup.md sets up
+# the Google side.
+on:
+  push:
+    tags: ['v*']
+
+permissions: {}
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  check-tag:
+    name: Tag matches versions.env
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare the tag with the FreeSWITCH version and build number
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          . ./versions.env
+          want="v${FREESWITCH_VERSION}+kt${FREESWITCH_KT}"
+          if [ "$TAG" != "$want" ]; then
+            echo "Tag $TAG does not match versions.env, which builds $want." >&2
+            exit 1
+          fi
+
+  build:
+    name: Build
+    needs: check-tag
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build.yml
+
+  publish:
+    name: Upload to Artifact Registry
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: publish
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: packages
+          path: packages
+      - name: Check the checksums
+        run: cd packages && sha256sum -c SHA256SUMS
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77  # v3.1.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_UPLOAD_SA }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db  # v3.0.1
+      - name: Upload the packages
+        run: scripts/publish.sh packages
+
+  release:
+    name: GitHub release with the source packages
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: sources
+          path: sources
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: packages
+          path: packages
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          cd sources && sha256sum -c SHA256SUMS && cd ..
+          cp packages/SHA256SUMS SHA256SUMS.binary-packages
+          cp sources/SHA256SUMS SHA256SUMS.sources
+          # gh refuses a tag that already has a release: a tag publishes once.
+          notes="Source packages of the build published to the Artifact Registry apt repository (see README)."
+          notes="$notes SHA256SUMS.binary-packages lists the binary packages of this build."
+          gh release create "$TAG" --verify-tag --title "$TAG" --notes "$notes" \
+            sources/*.dsc sources/*.orig.tar.* sources/*.debian.tar.* \
+            SHA256SUMS.sources SHA256SUMS.binary-packages
